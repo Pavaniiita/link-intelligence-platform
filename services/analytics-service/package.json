@@ -1,0 +1,19 @@
+{
+  "name": "analytics-service",
+  "version": "1.0.0",
+  "description": "Analytics & Event Processing Microservice",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.0.1",
+    "jsonwebtoken": "^9.0.2",
+    "kafkajs": "^2.2.4",
+    "mongoose": "^8.5.1",
+    "socket.io": "^4.7.5"
+  }
+}
