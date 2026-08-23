@@ -1,13 +1,22 @@
 import { Kafka } from 'kafkajs';
 
-const kafka = new Kafka({
+// Build Kafka config — supports plain (local Docker) and SASL/SSL (Upstash / cloud)
+const kafkaConfig = {
   clientId: 'redirect-service',
   brokers: [process.env.KAFKA_BROKER || 'kafka:9092'],
-  retry: {
-    initialRetryTime: 300,
-    retries: 10,
-  },
-});
+  retry: { initialRetryTime: 300, retries: 10 },
+};
+
+if (process.env.KAFKA_USERNAME) {
+  kafkaConfig.ssl = true;
+  kafkaConfig.sasl = {
+    mechanism: 'scram-sha-256',
+    username: process.env.KAFKA_USERNAME,
+    password: process.env.KAFKA_PASSWORD,
+  };
+}
+
+const kafka = new Kafka(kafkaConfig);
 
 /** @type {import('kafkajs').Producer} */
 let producer;

@@ -2,11 +2,23 @@ import { Kafka } from 'kafkajs';
 import { ClickEvent } from '../db/models/ClickEvent.js';
 import { LinkAnalytics } from '../db/models/LinkAnalytics.js';
 
-const kafka = new Kafka({
+// Build Kafka config — supports plain (local Docker) and SASL/SSL (Upstash / cloud)
+const kafkaConfig = {
   clientId: 'analytics-service',
   brokers: [process.env.KAFKA_BROKER || 'kafka:9092'],
   retry: { initialRetryTime: 500, retries: 15 },
-});
+};
+
+if (process.env.KAFKA_USERNAME) {
+  kafkaConfig.ssl = true;
+  kafkaConfig.sasl = {
+    mechanism: 'scram-sha-256',
+    username: process.env.KAFKA_USERNAME,
+    password: process.env.KAFKA_PASSWORD,
+  };
+}
+
+const kafka = new Kafka(kafkaConfig);
 
 const consumer = kafka.consumer({ groupId: 'link-analytics-group' });
 
