@@ -8,12 +8,19 @@ const DEFAULT_TTL = 3600; // 1 hour in seconds
  * @returns {Redis}
  */
 export function createRedisClient() {
-  const client = new Redis({
-    host: process.env.REDIS_HOST || 'redis',
-    port: Number(process.env.REDIS_PORT) || 6379,
+  const redisOptions = {
     lazyConnect: true,
     retryStrategy: (times) => Math.min(times * 100, 3000),
-  });
+    ...(process.env.REDIS_URL && process.env.REDIS_URL.startsWith('rediss://') ? { tls: { rejectUnauthorized: false } } : {})
+  };
+
+  const client = process.env.REDIS_URL
+    ? new Redis(process.env.REDIS_URL, redisOptions)
+    : new Redis({
+        host: process.env.REDIS_HOST || 'redis',
+        port: Number(process.env.REDIS_PORT) || 6379,
+        ...redisOptions
+      });
 
   client.on('connect', () => console.log('[redirect-service] Redis connected'));
   client.on('error', (err) => console.error('[redirect-service] Redis error:', err.message));

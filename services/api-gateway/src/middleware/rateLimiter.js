@@ -2,11 +2,20 @@ import rateLimit from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import Redis from 'ioredis';
 
-const redis = new Redis({
-  host: process.env.REDIS_HOST || 'redis',
-  port: Number(process.env.REDIS_PORT) || 6379,
+const redisOptions = {
   lazyConnect: true,
-});
+  // TLS required for Upstash
+  ...(process.env.REDIS_URL && process.env.REDIS_URL.startsWith('rediss://') ? { tls: { rejectUnauthorized: false } } : {})
+};
+
+const redis = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, redisOptions)
+  : new Redis({
+      host: process.env.REDIS_HOST || 'redis',
+      port: Number(process.env.REDIS_PORT) || 6379,
+      ...redisOptions
+    });
+
 
 redis.on('error', (err) => console.error('[gateway] Redis rate limiter error:', err.message));
 
