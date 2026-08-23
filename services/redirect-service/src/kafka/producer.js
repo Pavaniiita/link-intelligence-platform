@@ -1,81 +1,68 @@
 import { Kafka } from 'kafkajs';
 
-// Build Kafka config — supports plain (local Docker) and SASL/SSL (Upstash / cloud)
-const kafkaConfig = {
-  clientId: 'redirect-service',
-  brokers: [process.env.KAFKA_BROKER || 'kafka:9092'],
-  retry: { initialRetryTime: 300, retries: 10 },
-};
+const KAFKA_ENABLED = !!process.env.KAFKA_BROKER && process.env.KAFKA_BROKER !== 'kafka:9092' || process.env.KAFKA_ENABLED === 'true';
 
-if (process.env.KAFKA_USERNAME) {
-  kafkaConfig.ssl = true;
-  kafkaConfig.sasl = {
-    mechanism: 'scram-sha-256',
-    username: process.env.KAFKA_USERNAME,
-    password: process.env.KAFKA_PASSWORD,
+let kafka, producer;
+
+if (KAFKA_ENABLED) {
+  const kafkaConfig = {
+    clientId: 'redirect-service',
+    brokers: [process.env.KAFKA_BROKER],
+    retry: { initialRetryTime: 300, retries: 10 },
   };
+  if (process.env.KAFKA_USERNAME) {
+    kafkaConfig.ssl = true;
+    kafkaConfig.sasl = {
+      mechanism: 'scram-sha-256',
+      username: process.env.KAFKA_USERNAME,
+      password: process.env.KAFKA_PASSWORD,
+    };
+  }
+  kafka = new Kafka(kafkaConfig);
 }
-
-const kafka = new Kafka(kafkaConfig);
-
-/** @type {import('kafkajs').Producer} */
-let producer;
 
 /**
  * Initialize the Kafka producer. Must be called before publishing.
  */
 export async function initProducer() {
-  producer = kafka.producer({
-    allowAutoTopicCreation: true,
-    transactionTimeout: 30000,
-  });
+  if (!KAFKA_ENABLED) {
+    console.log('[redirect-service] Kafka disabled — using direct HTTP fallback for analytics');
+    return;
+  }
+  producer = kafka.producer({ allowAutoTopicCreation: true, transactionTimeout: 30000 });
   await producer.connect();
   console.log('[redirect-service] Kafka producer connected');
 }
 
 /**
- * Publishes a link.clicked event to Kafka asynchronously (fire-and-forget).
+ * Publishes a link.clicked event to Kafka or falls back to direct HTTP.
  * Never throws — redirect must never block on analytics.
- *
- * @param {{
- *   shortCode: string,
- *   linkId: number,
- *   userId: number,
- *   referrer: string,
- *   userAgent: string,
- *   ip: string
- * }} eventData
  */
 export function publishClickEvent(eventData) {
-  if (!producer) {
-    console.warn('[kafka] Producer not initialized, skipping event');
+  const analyticsUrl = process.env.ANALYTICS_SERVICE_URL || 'http://analytics-service:3003';
+  const topic = process.env.KAFKA_TOPIC_CLICK || 'link.clicked';
+  const payload = { ...eventData, timestamp: new Date().toISOString() };
+
+  if (!KAFKA_ENABLED || !producer) {
+    // Fallback: fire-and-forget HTTP POST to analytics service
+    fetch(`${analyticsUrl}/api/analytics/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch((err) => console.warn('[analytics fallback] HTTP ingest failed:', err.message));
     return;
   }
 
-  const topic = process.env.KAFKA_TOPIC_CLICK || 'link.clicked';
-  const message = {
-    key: eventData.shortCode,
-    value: JSON.stringify({
-      ...eventData,
-      timestamp: new Date().toISOString(),
-    }),
-  };
-
-  // Fire-and-forget: no await, no blocking
+  // Kafka path
+  const message = { key: eventData.shortCode, value: JSON.stringify(payload) };
   producer.send({ topic, messages: [message] })
     .then(() => console.log(`[kafka producer] 🚀 Published click event for: ${eventData.shortCode}`))
-    .catch((err) => {
-      console.error('[kafka] Failed to publish click event:', err.message);
-    });
+    .catch((err) => console.error('[kafka] Failed to publish click event:', err.message));
 }
 
-/**
- * Gracefully disconnect the producer on shutdown.
- */
 export async function disconnectProducer() {
   if (producer) await producer.disconnect();
 }
 
-// Graceful shutdown hooks
 process.on('SIGTERM', disconnectProducer);
 process.on('SIGINT', disconnectProducer);
