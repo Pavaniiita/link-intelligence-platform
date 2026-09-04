@@ -3,7 +3,8 @@ import { useEffect, useCallback, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { analyticsApi } from '../services/api.js';
 
-const WS_URL = import.meta.env.VITE_WS_URL || 'http://localhost:3003';
+const isProd = import.meta.env.PROD;
+const WS_URL = import.meta.env.VITE_WS_URL || (isProd ? 'https://link-api-gateway.onrender.com' : 'http://localhost:3003');
 
 /**
  * Fetches analytics dashboard summary (total clicks, top links).
